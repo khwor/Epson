@@ -17,14 +17,23 @@ canvas{max-width:100%;border:1px solid #ccc}
 <input type="file" id="file" accept="image/*">
 <label>Papier
 <select id="width"><option value="576">80 mm</option><option value="416">58 mm</option></select></label>
+<label>Format
+<select id="format">
+<option value="1.3333">Hochformat 3:4</option>
+<option value="1">Quadrat</option>
+<option value="0">Original</option>
+</select></label>
+<label>Zoom <input type="range" id="zoom" min="1" max="4" step="0.1" value="1.3"></label>
+<label>Links / rechts <input type="range" id="px" min="0" max="1" step="0.01" value="0.48"></label>
+<label>Oben / unten <input type="range" id="py" min="0" max="1" step="0.01" value="0.25"></label>
 <label>Raster
 <select id="dither">
-<option value="atkinson">Atkinson: klar, kontrastreich</option>
 <option value="floyd">Floyd-Steinberg: mehr Graustufen</option>
+<option value="atkinson">Atkinson: klar, kontrastreich</option>
 </select></label>
-<label>Aufhellung <input type="range" id="gamma" min="0.6" max="2.6" step="0.1" value="1.4"></label>
-<label>Kontrast <input type="range" id="contrast" min="0.6" max="1.8" step="0.1" value="1.1"></label>
-<label>Schärfe <input type="range" id="sharp" min="0" max="2.5" step="0.1" value="1"></label>
+<label>Aufhellung <input type="range" id="gamma" min="0.6" max="2.6" step="0.1" value="1.3"></label>
+<label>Kontrast <input type="range" id="contrast" min="0.6" max="1.8" step="0.1" value="1"></label>
+<label>Schärfe <input type="range" id="sharp" min="0" max="2.5" step="0.1" value="1.5"></label>
 <button id="rotate">Drehen</button>
 <button id="print" disabled>Drucken</button>
 <canvas id="c"></canvas>
@@ -41,7 +50,8 @@ $('file').onchange = e => {
   next.src = url;
 };
 $('rotate').onclick = () => { turn = (turn + 1) % 4; render(); };
-['width','dither','gamma','contrast','sharp'].forEach(id => $(id).onchange = render);
+['width','dither','gamma','contrast','sharp','format','zoom','px','py']
+  .forEach(id => $(id).onchange = render);
 
 function blur(src, w, h) {
   const out = new Float32Array(src.length);
@@ -61,24 +71,31 @@ function render() {
   const side = turn % 2, iw = img.naturalWidth, ih = img.naturalHeight;
   const sw = side ? ih : iw, sh = side ? iw : ih;
   let w = Number($('width').value);
-  let h = Math.max(1, Math.round(w * sh / sw));
+  let h = Math.max(1, Math.round(w * (Number($('format').value) || sh / sw)));
   if (h > 1200) { w = Math.max(8, Math.floor(w * 1200 / h / 8) * 8); h = 1200; }
   const c = $('c'); c.width = w; c.height = h;
   const ctx = c.getContext('2d', {willReadFrequently: true});
   ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingQuality = 'high';
-  ctx.translate(w/2, h/2); ctx.rotate(turn * Math.PI/2);
-  const a = side ? h : w, b = side ? w : h;
+
+  // Zuschnitt: Bild füllt das Format, Zoom und Position per Regler
+  const scale = Math.max(w/sw, h/sh) * Number($('zoom').value);
+  const dw = sw*scale, dh = sh*scale;
+  ctx.translate(w/2 + (.5 - Number($('px').value))*(dw-w),
+                h/2 + (.5 - Number($('py').value))*(dh-h));
+  ctx.rotate(turn * Math.PI/2);
+  const a = side ? dh : dw, b = side ? dw : dh;
   ctx.drawImage(img, -a/2, -b/2, a, b);
   ctx.setTransform(1,0,0,1,0,0);
 
   const pic = ctx.getImageData(0,0,w,h), p = pic.data;
-  let g = new Float32Array(w*h);
+  const g = new Float32Array(w*h);
   const hist = new Uint32Array(256);
   for (let i = 0; i < g.length; i++) {
     g[i] = .299*p[i*4] + .587*p[i*4+1] + .114*p[i*4+2];
     hist[Math.min(255, Math.round(g[i]))]++;
   }
+
   // Auto-Kontrast: hellste und dunkelste 1 % ignorieren
   const cut = g.length * .01;
   let lo = 0, hi = 255, s = 0;
