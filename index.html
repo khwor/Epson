@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bon-Foto</title>
+<style>
+body{font:17px system-ui;max-width:600px;margin:auto;padding:20px}
+label{display:block;margin:16px 0}
+input[type=range]{width:100%}
+canvas{width:100%;border:1px solid #ccc}
+button{width:100%;padding:16px;margin:8px 0;font-size:18px}
+</style>
+</head>
+<body>
+<h1>Bon-Foto</h1>
+<input type="file" id="file" accept="image/*">
+<label>Papier
+<select id="paper">
+<option value="576">80 mm</option>
+<option value="416">58 mm</option>
+</select></label>
+<label>Helligkeit
+<input type="range" id="bright" min="-80" max="100" value="20"></label>
+<button id="rotate">Drehen</button>
+<canvas id="c"></canvas>
+<button id="print" disabled>Drucken</button>
+<p id="msg"></p>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('c');
+const ctx = canvas.getContext('2d', {willReadFrequently: true});
+let img = null, turn = 0, raster = null;
+
+$('file').onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const url = URL.createObjectURL(file);
+  const next = new Image();
+  next.onload = () => {
+    img = next; turn = 0; render(); URL.revokeObjectURL(url);
+  };
+  next.onerror = () => { $('msg').textContent = 'Bild nicht lesbar.'; };
+  next.src = url;
+};
+$('paper').onchange = $('bright').oninput = render;
+$('rotate').onclick = () => { turn = (turn + 1) % 4; render(); };
+
+function render() {
+  if (!img) return;
+  const side = turn % 2;
+  const iw = side ? img.naturalHeight : img.naturalWidth;
+  const ih = side ? img.naturalWidth : img.naturalHeight;
+  const w = Number($('paper').value);
+  const scale = Math.min(w / iw, 1200 / ih);
+  const dw = iw * scale, dh = ih * scale;
+  const h = Math.max(1, Math.round(dh));
+  canvas.width = w; canvas.height = h;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, w, h);
+  ctx.imageSmoothingQuality = 'high';
+  ctx.translate(w / 2, h / 2);
+  ctx.rotate(turn * Math.PI / 2);
+  const a = side ? dh : dw, b = side ? dw : dh;
+  ctx.drawImage(img, -a / 2, -b / 2, a, b);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+
+  const pic = ctx.getImageData(0, 0, w, h), p = pic.data;
+  const gray = new Float32Array(w * h);
+  const add = Number($('bright').value);
+  for (let i = 0; i < gray.length; i++)
+    gray[i] = Math.max(0, Math.min(255,
+      .299 * p[i*4] + .587 * p[i*4+1] + .114 * p[i*4+2] + add));
+
+  const bytes = new Uint8Array(w / 8 * h);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, v = gray[i] < 128 ? 0 : 255;
+    const err = gray[i] - v;
+    if (x + 1 < w) gray[i+1] += err * 7 / 16;
+    if (y + 1 < h) {
+      if (x) gray[i+w-1] += err * 3 / 16;
+      gray[i+w] += err * 5 / 16;
+      if (x + 1 < w) gray[i+w+1] += err / 16;
+    }
+    if (!v) bytes[i >> 3] |= 128 >> (x & 7);
+    p[i*4] = p[i*4+1] = p[i*4+2] = v;
+    p[i*4+3] = 255;
+  }
+  ctx.putImageData(pic, 0, 0);
+  raster = {w, h, bytes};
+  $('print').disabled = false;
+}
+
+$('print').onclick = () => {
+  let binary = '';
+  for (const b of raster.bytes) binary += String.fromCharCode(b);
+  const xml =
+    '<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">' +
+    `<image width="${raster.w}" height="${raster.h}" color="color_1" mode="mono">` +
+    btoa(binary) + '</image><feed line="3"/><cut type="feed"/></epos-print>';
+  location.href =
+    'tmprintassistant://tmprintassistant.epson.com/print?ver=1' +
+    '&data-type=eposprintxml&data=' + encodeURIComponent(xml);
+};
+</script>
+</body>
+</html>
