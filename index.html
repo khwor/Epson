@@ -82,7 +82,11 @@ body{font:16px/1.35 -apple-system,system-ui,sans-serif;background:var(--bg);colo
 <div class="panel" id="t3" role="tabpanel" hidden>
 <label class="row"><span>Papier</span><select id="width"><option value="576">80 mm</option><option value="416">58 mm</option></select></label>
 <label class="row"><span>IP-Adresse</span><input id="ip" placeholder="192.168.1.50" inputmode="url" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
-<div class="hint" id="trust" hidden><a id="open" target="_blank" rel="noopener">Druckerseite öffnen ↗</a><br>Zeigt Safari dort eine Warnung, vertraut das iPhone dem Drucker noch nicht.</div>
+<label class="row" id="wayrow" hidden><span>Verbindung</span><select id="way">
+<option value="tab">Ohne Zertifikat (neuer Tab)</option>
+<option value="tls">Mit Zertifikat (https)</option>
+</select></label>
+<div class="hint" id="trust" hidden><a id="open" target="_blank" rel="noopener">Druckerseite öffnen ↗</a></div>
 </div>
 <div id="bar">
 <label for="file">Foto</label>
@@ -259,14 +263,32 @@ try {
 
 // Safari darf von einer HTTPS-Seite nur https:// ansprechen, Chrome auch http:// im Heimnetz
 const needTls = location.protocol === 'https:' && !navigator.userAgentData;
+const viaTab = () => needTls && $('way').value === 'tab';
 function address() {
   const v = $('ip').value.trim().replace(/\/+$/, '');
-  return !v || /^https?:\/\//i.test(v) ? v : (needTls ? 'https://' : 'http://') + v;
+  if (!v) return '';
+  if (viaTab()) return 'http://' + v.replace(/^https?:\/\//i, '');
+  return /^https?:\/\//i.test(v) ? v : (needTls ? 'https://' : 'http://') + v;
 }
 function link() {
   const a = address();
+  $('wayrow').hidden = !needTls;
   $('trust').hidden = !needTls || !a;
   if (a) $('open').href = a;
+}
+try { if (localStorage.getItem('weg') === 'tls') $('way').value = 'tls'; } catch {}
+$('way').onchange = () => {
+  try { localStorage.setItem('weg', $('way').value); } catch {}
+  link(); say('');
+};
+
+// Ein Formular darf auch von HTTPS an http:// gehen, fetch nicht.
+// text/plain sendet "name=wert": am ersten "=" geteilt kommt exakt das XML an.
+function sendTab(url, xml) {
+  const cut = xml.indexOf('='), form = document.createElement('form'), field = document.createElement('input');
+  form.method = 'POST'; form.enctype = 'text/plain'; form.action = url; form.target = '_blank';
+  field.type = 'hidden'; field.name = xml.slice(0, cut); field.value = xml.slice(cut + 1);
+  form.append(field); document.body.append(form); form.submit(); form.remove();
 }
 $('ip').oninput = () => {
   try { localStorage.setItem('drucker', $('ip').value.trim()); } catch {}
@@ -300,12 +322,19 @@ $('print').onclick = async () => {
     btoa(binary) + '</image><feed line="3"/><cut type="feed"/></epos-print>' +
     '</s:Body></s:Envelope>';
 
+  const url = base + '/cgi-bin/epos/service.cgi?devid=local_printer&timeout=20000';
+  if (viaTab()) {
+    sendTab(url, xml);
+    say('Gesendet. Der neue Tab zeigt die Antwort des Druckers.');
+    return;
+  }
+
   busy = true; $('print').disabled = true; say('Drucke …');
   const abort = new AbortController();
   // Reichlich Zeit: Chrome fragt beim ersten Mal nach der Netzwerk-Freigabe
   const timer = setTimeout(() => abort.abort(), 45000);
   try {
-    const r = await fetch(base + '/cgi-bin/epos/service.cgi?devid=local_printer&timeout=20000', {
+    const r = await fetch(url, {
       method: 'POST',
       headers: {'Content-Type': 'text/xml; charset=utf-8', 'SOAPAction': '""'},
       body: xml,
