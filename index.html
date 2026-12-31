@@ -5,101 +5,127 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Bon-Foto</title>
 <style>
-body{font:17px system-ui;max-width:600px;margin:auto;padding:20px}
-label{display:block;margin:16px 0}
-input[type=range]{width:100%}
-canvas{width:100%;border:1px solid #ccc}
-button{width:100%;padding:16px;margin:8px 0;font-size:18px}
+body{font:17px system-ui;max-width:600px;margin:auto;padding:16px}
+label{display:block;margin:14px 0}
+input[type=range],select,button{width:100%;font-size:17px}
+button{padding:12px;margin:6px 0}
+canvas{max-width:100%;border:1px solid #ccc}
 </style>
 </head>
 <body>
 <h1>Bon-Foto</h1>
 <input type="file" id="file" accept="image/*">
 <label>Papier
-<select id="paper">
-<option value="576">80 mm</option>
-<option value="416">58 mm</option>
+<select id="width"><option value="576">80 mm</option><option value="416">58 mm</option></select></label>
+<label>Raster
+<select id="dither">
+<option value="atkinson">Atkinson: klar, kontrastreich</option>
+<option value="floyd">Floyd-Steinberg: mehr Graustufen</option>
 </select></label>
-<label>Helligkeit
-<input type="range" id="bright" min="-80" max="100" value="20"></label>
+<label>Aufhellung <input type="range" id="gamma" min="0.6" max="2.6" step="0.1" value="1.4"></label>
+<label>Kontrast <input type="range" id="contrast" min="0.6" max="1.8" step="0.1" value="1.1"></label>
+<label>Schärfe <input type="range" id="sharp" min="0" max="2.5" step="0.1" value="1"></label>
 <button id="rotate">Drehen</button>
-<canvas id="c"></canvas>
 <button id="print" disabled>Drucken</button>
-<p id="msg"></p>
+<canvas id="c"></canvas>
 <script>
 const $ = id => document.getElementById(id);
-const canvas = $('c');
-const ctx = canvas.getContext('2d', {willReadFrequently: true});
 let img = null, turn = 0, raster = null;
 
 $('file').onchange = e => {
-  const file = e.target.files[0];
-  if (!file) return;
-  const url = URL.createObjectURL(file);
-  const next = new Image();
-  next.onload = () => {
-    img = next; turn = 0; render(); URL.revokeObjectURL(url);
-  };
-  next.onerror = () => { $('msg').textContent = 'Bild nicht lesbar.'; };
+  const f = e.target.files[0];
+  if (!f) return;
+  const url = URL.createObjectURL(f), next = new Image();
+  next.onload = () => { img = next; turn = 0; render(); URL.revokeObjectURL(url); };
+  next.onerror = () => { URL.revokeObjectURL(url); alert('Bild konnte nicht geladen werden.'); };
   next.src = url;
 };
-$('paper').onchange = $('bright').oninput = render;
 $('rotate').onclick = () => { turn = (turn + 1) % 4; render(); };
+['width','dither','gamma','contrast','sharp'].forEach(id => $(id).onchange = render);
+
+function blur(src, w, h) {
+  const out = new Float32Array(src.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let sum = 0, n = 0;
+    for (let yy = Math.max(0, y-1); yy <= Math.min(h-1, y+1); yy++)
+      for (let xx = Math.max(0, x-1); xx <= Math.min(w-1, x+1); xx++) {
+        sum += src[yy*w+xx]; n++;
+      }
+    out[y*w+x] = sum / n;
+  }
+  return out;
+}
 
 function render() {
   if (!img) return;
-  const side = turn % 2;
-  const iw = side ? img.naturalHeight : img.naturalWidth;
-  const ih = side ? img.naturalWidth : img.naturalHeight;
-  const w = Number($('paper').value);
-  const scale = Math.min(w / iw, 1200 / ih);
-  const dw = iw * scale, dh = ih * scale;
-  const h = Math.max(1, Math.round(dh));
-  canvas.width = w; canvas.height = h;
-  ctx.fillStyle = '#fff';
-  ctx.fillRect(0, 0, w, h);
+  const side = turn % 2, iw = img.naturalWidth, ih = img.naturalHeight;
+  const sw = side ? ih : iw, sh = side ? iw : ih;
+  let w = Number($('width').value);
+  let h = Math.max(1, Math.round(w * sh / sw));
+  if (h > 1200) { w = Math.max(8, Math.floor(w * 1200 / h / 8) * 8); h = 1200; }
+  const c = $('c'); c.width = w; c.height = h;
+  const ctx = c.getContext('2d', {willReadFrequently: true});
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
   ctx.imageSmoothingQuality = 'high';
-  ctx.translate(w / 2, h / 2);
-  ctx.rotate(turn * Math.PI / 2);
-  const a = side ? dh : dw, b = side ? dw : dh;
-  ctx.drawImage(img, -a / 2, -b / 2, a, b);
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.translate(w/2, h/2); ctx.rotate(turn * Math.PI/2);
+  const a = side ? h : w, b = side ? w : h;
+  ctx.drawImage(img, -a/2, -b/2, a, b);
+  ctx.setTransform(1,0,0,1,0,0);
 
-  const pic = ctx.getImageData(0, 0, w, h), p = pic.data;
-  const gray = new Float32Array(w * h);
-  const add = Number($('bright').value);
-  for (let i = 0; i < gray.length; i++)
-    gray[i] = Math.max(0, Math.min(255,
-      .299 * p[i*4] + .587 * p[i*4+1] + .114 * p[i*4+2] + add));
-
-  const bytes = new Uint8Array(w / 8 * h);
-  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-    const i = y * w + x, v = gray[i] < 128 ? 0 : 255;
-    const err = gray[i] - v;
-    if (x + 1 < w) gray[i+1] += err * 7 / 16;
-    if (y + 1 < h) {
-      if (x) gray[i+w-1] += err * 3 / 16;
-      gray[i+w] += err * 5 / 16;
-      if (x + 1 < w) gray[i+w+1] += err / 16;
-    }
-    if (!v) bytes[i >> 3] |= 128 >> (x & 7);
-    p[i*4] = p[i*4+1] = p[i*4+2] = v;
-    p[i*4+3] = 255;
+  const pic = ctx.getImageData(0,0,w,h), p = pic.data;
+  let g = new Float32Array(w*h);
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < g.length; i++) {
+    g[i] = .299*p[i*4] + .587*p[i*4+1] + .114*p[i*4+2];
+    hist[Math.min(255, Math.round(g[i]))]++;
   }
-  ctx.putImageData(pic, 0, 0);
-  raster = {w, h, bytes};
+  // Auto-Kontrast: hellste und dunkelste 1 % ignorieren
+  const cut = g.length * .01;
+  let lo = 0, hi = 255, s = 0;
+  while (lo < 255 && (s += hist[lo]) < cut) lo++;
+  s = 0;
+  while (hi > 0 && (s += hist[hi]) < cut) hi--;
+  if (hi - lo < 10) { lo = 0; hi = 255; }
+
+  const gamma = Number($('gamma').value), con = Number($('contrast').value);
+  for (let i = 0; i < g.length; i++) {
+    let v = Math.max(0, Math.min(1, (g[i]-lo)/(hi-lo)));
+    v = (Math.pow(v, 1/gamma) - .5) * con + .5;
+    g[i] = Math.max(0, Math.min(255, v*255));
+  }
+  const soft = blur(g,w,h), sharp = Number($('sharp').value);
+  for (let i = 0; i < g.length; i++)
+    g[i] = Math.max(0, Math.min(255, g[i] + sharp*(g[i]-soft[i])));
+
+  const kernel = $('dither').value === 'atkinson'
+    ? [[1,0,1/8],[2,0,1/8],[-1,1,1/8],[0,1,1/8],[1,1,1/8],[0,2,1/8]]
+    : [[1,0,7/16],[-1,1,3/16],[0,1,5/16],[1,1,1/16]];
+  const bytes = new Uint8Array(w/8*h);
+  for (let y = 0; y < h; y++) {
+    const dir = y % 2 ? -1 : 1;
+    for (let n = 0; n < w; n++) {
+      const x = dir === 1 ? n : w-1-n, i = y*w+x;
+      const v = g[i] < 128 ? 0 : 255, err = g[i]-v;
+      for (const [dx,dy,f] of kernel) {
+        const xx = x+dx*dir, yy = y+dy;
+        if (xx >= 0 && xx < w && yy < h) g[yy*w+xx] += err*f;
+      }
+      if (!v) bytes[i>>3] |= 128 >> (x&7);
+      p[i*4] = p[i*4+1] = p[i*4+2] = v; p[i*4+3] = 255;
+    }
+  }
+  ctx.putImageData(pic,0,0);
+  raster = {w,h,bytes};
   $('print').disabled = false;
 }
 
 $('print').onclick = () => {
   let binary = '';
   for (const b of raster.bytes) binary += String.fromCharCode(b);
-  const xml =
-    '<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">' +
+  const xml = '<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">' +
     `<image width="${raster.w}" height="${raster.h}" color="color_1" mode="mono">` +
     btoa(binary) + '</image><feed line="3"/><cut type="feed"/></epos-print>';
-  location.href =
-    'tmprintassistant://tmprintassistant.epson.com/print?ver=1' +
+  location.href = 'tmprintassistant://tmprintassistant.epson.com/print?ver=1' +
     '&data-type=eposprintxml&data=' + encodeURIComponent(xml);
 };
 </script>
