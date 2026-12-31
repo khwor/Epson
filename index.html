@@ -2,56 +2,170 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="format-detection" content="telephone=no">
 <title>Bon-Foto</title>
 <style>
-body{font:17px system-ui;max-width:600px;margin:auto;padding:16px}
-label{display:block;margin:14px 0}
-input[type=range],select,button{width:100%;font-size:17px}
-button{padding:12px;margin:6px 0}
-canvas{max-width:100%;border:1px solid #ccc}
+:root{color-scheme:light dark;--bg:#f2f2f0;--card:#fff;--ink:#1b1b1a;--dim:#686864;--line:#d9d9d5;--seg:#e3e3df;--accent:#1b1b1a;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#121211;--card:#1f1f1d;--ink:#f2f2ef;--dim:#a3a39d;--line:#3a3a37;--seg:#2c2c29;--accent:#f2f2ef;--on:#121211}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{font:16px/1.35 -apple-system,system-ui,sans-serif;background:var(--bg);color:var(--ink);-webkit-text-size-adjust:100%}
+#app{height:100vh;height:100dvh;max-width:600px;margin:auto;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#stage{flex:1;min-height:140px;position:relative;margin:12px 16px}
+#c{position:absolute;inset:0;margin:auto;max-width:100%;max-height:100%;background:#fff;box-shadow:0 1px 8px #0003;touch-action:none;cursor:grab}
+#pick{position:absolute;inset:0;border:2px dashed var(--line);border-radius:16px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:20px;font-weight:600;text-align:center}
+#pick small{font-size:15px;font-weight:400;color:var(--dim)}
+#file{position:absolute;width:1px;height:1px;opacity:0}
+[hidden]{display:none!important}
+#status{padding:0 16px 10px;text-align:center;font-size:15px}
+#status:empty{display:none}
+#sheet{background:var(--card);border-top:1px solid var(--line);padding:10px 16px 0}
+#tabs{display:flex;background:var(--seg);border-radius:10px;padding:2px}
+#tabs button{flex:1;min-height:40px;border:0;border-radius:8px;background:none;color:var(--ink);font:inherit;font-size:15px}
+#tabs [aria-selected=true]{background:var(--card);font-weight:600;box-shadow:0 1px 3px #0003}
+.panel{height:192px;overflow-y:auto;padding:8px 0}
+.row{display:flex;align-items:center;gap:12px;min-height:44px}
+.row>span{flex:0 0 104px}
+.row input,.row select{flex:1;min-width:0;height:44px;margin:0;font:inherit;color:inherit}
+.row input[type=range]{accent-color:var(--accent);touch-action:pan-y}
+.row select,#ip{height:38px;border:1px solid var(--line);border-radius:9px;background:var(--bg);padding:0 10px}
+.hint{margin:6px 0;font-size:14px;color:var(--dim)}
+.hint a{display:inline-block;padding:10px 0;color:var(--ink);font-size:16px;font-weight:600}
+#bar{display:flex;gap:10px;padding:8px 0 12px}
+#bar>*{flex:1;min-height:50px;display:flex;align-items:center;justify-content:center;border:0;border-radius:13px;background:var(--seg);color:var(--ink);font:inherit;font-weight:600;touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#bar #print{flex:2;background:var(--accent);color:var(--on)}
+#bar :disabled{opacity:.35}
+#file:focus-visible~#sheet label[for=file],button:focus-visible{outline:3px solid #3b82f6;outline-offset:2px}
+@media(orientation:landscape) and (max-height:500px){
+  #app{max-width:none;display:grid;grid-template-columns:1fr minmax(320px,46%);grid-template-rows:1fr auto}
+  #stage{grid-row:1;grid-column:1}#status{grid-row:2;grid-column:1}
+  #sheet{grid-row:1/3;grid-column:2;border-top:0;border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0}
+  .panel{flex:1;height:auto;min-height:0}
+}
 </style>
 </head>
 <body>
-<h1>Bon-Foto</h1>
-<input type="file" id="file" accept="image/*">
-<label>Papier
-<select id="width"><option value="576">80 mm</option><option value="416">58 mm</option></select></label>
-<label>Format
-<select id="format">
+<div id="app">
+<input type="file" id="file" accept="image/*" aria-label="Foto auswählen">
+<div id="stage">
+<label id="pick" for="file">Foto auswählen<small>Mediathek oder Kamera</small></label>
+<canvas id="c" hidden role="img" aria-label="Druckvorschau"></canvas>
+</div>
+<div id="status" role="status"></div>
+<div id="sheet">
+<div id="tabs" role="tablist">
+<button role="tab" aria-selected="true" aria-controls="t1">Ausschnitt</button>
+<button role="tab" aria-selected="false" aria-controls="t2">Bild</button>
+<button role="tab" aria-selected="false" aria-controls="t3">Drucker</button>
+</div>
+<div class="panel" id="t1" role="tabpanel">
+<label class="row"><span>Format</span><select id="format">
 <option value="1.3333">Hochformat 3:4</option>
 <option value="1">Quadrat</option>
 <option value="0">Original</option>
 </select></label>
-<label>Zoom <input type="range" id="zoom" min="1" max="4" step="0.1" value="1.3"></label>
-<label>Links / rechts <input type="range" id="px" min="0" max="1" step="0.01" value="0.48"></label>
-<label>Oben / unten <input type="range" id="py" min="0" max="1" step="0.01" value="0.25"></label>
-<label>Raster
-<select id="dither">
-<option value="floyd">Floyd-Steinberg: mehr Graustufen</option>
-<option value="atkinson">Atkinson: klar, kontrastreich</option>
+<label class="row"><span>Zoom</span><input type="range" id="zoom" min="1" max="4" step="0.01" value="1.3"></label>
+<label class="row"><span>Links / rechts</span><input type="range" id="px" min="0" max="1" step="0.001" value="0.48"></label>
+<label class="row"><span>Oben / unten</span><input type="range" id="py" min="0" max="1" step="0.001" value="0.25"></label>
+</div>
+<div class="panel" id="t2" role="tabpanel" hidden>
+<label class="row"><span>Aufhellung</span><input type="range" id="gamma" min="0.6" max="2.6" step="0.1" value="1.3"></label>
+<label class="row"><span>Kontrast</span><input type="range" id="contrast" min="0.6" max="1.8" step="0.1" value="1"></label>
+<label class="row"><span>Schärfe</span><input type="range" id="sharp" min="0" max="2.5" step="0.1" value="1.5"></label>
+<label class="row"><span>Raster</span><select id="dither">
+<option value="floyd">Weich (Floyd-Steinberg)</option>
+<option value="atkinson">Kontrastreich (Atkinson)</option>
 </select></label>
-<label>Aufhellung <input type="range" id="gamma" min="0.6" max="2.6" step="0.1" value="1.3"></label>
-<label>Kontrast <input type="range" id="contrast" min="0.6" max="1.8" step="0.1" value="1"></label>
-<label>Schärfe <input type="range" id="sharp" min="0" max="2.5" step="0.1" value="1.5"></label>
-<button id="rotate">Drehen</button>
+</div>
+<div class="panel" id="t3" role="tabpanel" hidden>
+<label class="row"><span>Papier</span><select id="width"><option value="576">80 mm</option><option value="416">58 mm</option></select></label>
+<label class="row"><span>IP-Adresse</span><input id="ip" placeholder="192.168.1.50" inputmode="url" enterkeyhint="done" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"></label>
+<div class="hint" id="trust" hidden><a id="open" target="_blank" rel="noopener">Druckerseite öffnen ↗</a><br>Zeigt Safari dort eine Warnung, vertraut das iPhone dem Drucker noch nicht.</div>
+</div>
+<div id="bar">
+<label for="file">Foto</label>
+<button id="rotate" disabled>Drehen</button>
 <button id="print" disabled>Drucken</button>
-<canvas id="c"></canvas>
+</div>
+</div>
+</div>
 <script>
 const $ = id => document.getElementById(id);
-let img = null, turn = 0, raster = null;
+let img = null, turn = 0, raster = null, busy = false;
+let geo = null, queued = false;
 
 $('file').onchange = e => {
   const f = e.target.files[0];
   if (!f) return;
+  e.target.value = '';
   const url = URL.createObjectURL(f), next = new Image();
-  next.onload = () => { img = next; turn = 0; render(); URL.revokeObjectURL(url); };
-  next.onerror = () => { URL.revokeObjectURL(url); alert('Bild konnte nicht geladen werden.'); };
+  next.onload = () => {
+    // Große iPhone-Fotos verkleinern, damit die Vorschau flüssig bleibt
+    const k = Math.min(1, 3000 / Math.max(next.naturalWidth, next.naturalHeight));
+    const small = document.createElement('canvas');
+    small.width = Math.max(1, Math.round(next.naturalWidth * k));
+    small.height = Math.max(1, Math.round(next.naturalHeight * k));
+    small.getContext('2d').drawImage(next, 0, 0, small.width, small.height);
+    URL.revokeObjectURL(url);
+    img = small; turn = 0; say('');
+    $('pick').hidden = true; $('c').hidden = false; $('rotate').disabled = false;
+    render();
+  };
+  next.onerror = () => { URL.revokeObjectURL(url); say('Bild konnte nicht geladen werden.'); };
   next.src = url;
 };
 $('rotate').onclick = () => { turn = (turn + 1) % 4; render(); };
 ['width','dither','gamma','contrast','sharp','format','zoom','px','py']
-  .forEach(id => $(id).onchange = render);
+  .forEach(id => $(id).oninput = later);
+
+function later() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; render(); });
+}
+
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function show(tab) {
+  for (const t of tabs) {
+    t.setAttribute('aria-selected', t === tab);
+    $(t.getAttribute('aria-controls')).hidden = t !== tab;
+  }
+}
+tabs.forEach(t => t.onclick = () => show(t));
+
+// Vorschau: ein Finger verschiebt, zwei Finger zoomen
+const fingers = new Map();
+const middle = () => {
+  const f = [...fingers.values()], n = f.length;
+  return {x: f.reduce((a, p) => a + p.x, 0) / n, y: f.reduce((a, p) => a + p.y, 0) / n,
+    d: n > 1 ? Math.hypot(f[0].x - f[1].x, f[0].y - f[1].y) : 0};
+};
+$('c').onpointerdown = e => {
+  if (fingers.size > 1) return;
+  $('c').setPointerCapture(e.pointerId);
+  fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+};
+$('c').onpointermove = e => {
+  if (!fingers.has(e.pointerId) || !geo) return;
+  const a = middle();
+  fingers.set(e.pointerId, {x: e.clientX, y: e.clientY});
+  const b = middle(), css = geo.w / $('c').getBoundingClientRect().width;
+  const old = Number($('zoom').value);
+  if (a.d && b.d) $('zoom').value = old * b.d / a.d;
+  const k = Number($('zoom').value) / old;
+  const move = (id, size, view, delta) => {
+    const from = size - view, to = size * k - view;
+    const off = (.5 - Number($(id).value)) * from * k + delta * css;
+    if (to > .5) $(id).value = .5 - off / to;
+    return size * k;
+  };
+  geo.dw = move('px', geo.dw, geo.w, b.x - a.x);
+  geo.dh = move('py', geo.dh, geo.h, b.y - a.y);
+  later();
+};
+$('c').onpointerup = $('c').onpointercancel = e => fingers.delete(e.pointerId);
 
 function blur(src, w, h) {
   const out = new Float32Array(src.length);
@@ -68,7 +182,7 @@ function blur(src, w, h) {
 
 function render() {
   if (!img) return;
-  const side = turn % 2, iw = img.naturalWidth, ih = img.naturalHeight;
+  const side = turn % 2, iw = img.width, ih = img.height;
   const sw = side ? ih : iw, sh = side ? iw : ih;
   let w = Number($('width').value);
   let h = Math.max(1, Math.round(w * (Number($('format').value) || sh / sw)));
@@ -81,6 +195,7 @@ function render() {
   // Zuschnitt: Bild füllt das Format, Zoom und Position per Regler
   const scale = Math.max(w/sw, h/sh) * Number($('zoom').value);
   const dw = sw*scale, dh = sh*scale;
+  geo = {w, h, dw, dh};
   ctx.translate(w/2 + (.5 - Number($('px').value))*(dw-w),
                 h/2 + (.5 - Number($('py').value))*(dh-h));
   ctx.rotate(turn * Math.PI/2);
@@ -133,17 +248,86 @@ function render() {
   }
   ctx.putImageData(pic,0,0);
   raster = {w,h,bytes};
-  $('print').disabled = false;
+  $('print').disabled = busy;
 }
 
-$('print').onclick = () => {
+// Adresse merken; ?drucker=192.168.1.50 in der URL geht auch
+try {
+  $('ip').value = new URLSearchParams(location.search).get('drucker')
+    || localStorage.getItem('drucker') || '';
+} catch {}
+
+// Safari darf von einer HTTPS-Seite nur https:// ansprechen, Chrome auch http:// im Heimnetz
+const needTls = location.protocol === 'https:' && !navigator.userAgentData;
+function address() {
+  const v = $('ip').value.trim().replace(/\/+$/, '');
+  return !v || /^https?:\/\//i.test(v) ? v : (needTls ? 'https://' : 'http://') + v;
+}
+function link() {
+  const a = address();
+  $('trust').hidden = !needTls || !a;
+  if (a) $('open').href = a;
+}
+$('ip').oninput = () => {
+  try { localStorage.setItem('drucker', $('ip').value.trim()); } catch {}
+  link(); say('');
+};
+$('ip').onkeydown = e => { if (e.key === 'Enter') $('ip').blur(); };
+link();
+
+const say = t => { $('status').textContent = t; };
+const FEHLER = {
+  EPTR_COVER_OPEN: 'Druckerdeckel ist offen.',
+  EPTR_REC_EMPTY: 'Papier ist leer.',
+  EPTR_CUTTER: 'Papierschneider blockiert.',
+  EPTR_MECHANICAL: 'Mechanischer Fehler am Drucker.',
+  EX_TIMEOUT: 'Drucker hat nicht rechtzeitig geantwortet.',
+  DeviceNotFound: 'Gerät "local_printer" nicht gefunden (Web Config prüfen).'
+};
+
+$('print').onclick = async () => {
+  if (!raster || busy) return;
+  const base = address();
+  if (!base) { show(tabs[2]); say('Bitte zuerst die IP-Adresse des Druckers eintragen.'); $('ip').focus(); return; }
+  try { localStorage.setItem('drucker', $('ip').value.trim()); } catch {}
+
   let binary = '';
   for (const b of raster.bytes) binary += String.fromCharCode(b);
-  const xml = '<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">' +
+  const xml = '<?xml version="1.0" encoding="utf-8"?>' +
+    '<s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/"><s:Body>' +
+    '<epos-print xmlns="http://www.epson-pos.com/schemas/2011/03/epos-print">' +
     `<image width="${raster.w}" height="${raster.h}" color="color_1" mode="mono">` +
-    btoa(binary) + '</image><feed line="3"/><cut type="feed"/></epos-print>';
-  location.href = 'tmprintassistant://tmprintassistant.epson.com/print?ver=1' +
-    '&data-type=eposprintxml&data=' + encodeURIComponent(xml);
+    btoa(binary) + '</image><feed line="3"/><cut type="feed"/></epos-print>' +
+    '</s:Body></s:Envelope>';
+
+  busy = true; $('print').disabled = true; say('Drucke …');
+  const abort = new AbortController();
+  // Reichlich Zeit: Chrome fragt beim ersten Mal nach der Netzwerk-Freigabe
+  const timer = setTimeout(() => abort.abort(), 45000);
+  try {
+    const r = await fetch(base + '/cgi-bin/epos/service.cgi?devid=local_printer&timeout=20000', {
+      method: 'POST',
+      headers: {'Content-Type': 'text/xml; charset=utf-8', 'SOAPAction': '""'},
+      body: xml,
+      signal: abort.signal
+    });
+    if (!r.ok) { say(`Drucker meldet HTTP ${r.status}. Ist ePOS-Print aktiviert?`); return; }
+    const doc = new DOMParser().parseFromString(await r.text(), 'text/xml');
+    const res = doc.getElementsByTagNameNS('*', 'response')[0];
+    if (!res) { say('Unerwartete Antwort. Stimmt die Adresse?'); return; }
+    const code = res.getAttribute('code');
+    say(/^(true|1)$/.test(res.getAttribute('success')) ? 'Gedruckt.'
+      : 'Nicht gedruckt: ' + (FEHLER[code] || code || 'unbekannter Fehler'));
+  } catch (e) {
+    if (e.name === 'AbortError') say('Keine Antwort. Vor einem neuen Versuch prüfen, ob schon gedruckt wurde.');
+    else if (/^https:/i.test(base)) {
+      show(tabs[2]); say('Drucker nicht erreichbar. WLAN und Adresse prüfen und ob das iPhone dem Drucker vertraut.');
+    } else if (location.protocol === 'https:')
+      say('Drucker nicht erreichbar. Adresse prüfen und dem Browser den Zugriff aufs lokale Netzwerk erlauben.');
+    else say('Drucker nicht erreichbar. Adresse, WLAN und ePOS-Print-Einstellung prüfen.');
+  } finally {
+    clearTimeout(timer); busy = false; $('print').disabled = false;
+  }
 };
 </script>
 </body>
